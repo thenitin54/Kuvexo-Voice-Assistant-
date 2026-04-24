@@ -1,0 +1,294 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+
+const COMMANDS = {
+  whatsapp: { label: "WhatsApp", icon: "💬", url: "https://web.whatsapp.com", hi: "व्हाट्सएप खोल रही हूँ" },
+  instagram: { label: "Instagram", icon: "📸", url: "https://instagram.com", hi: "इंस्टाग्राम ओपन कर रही हूँ" },
+  youtube: { label: "YouTube", icon: "▶️", url: "https://youtube.com", hi: "यूट्यूब खोल रही हूँ" },
+  google: { label: "Google", icon: "🔍", url: "https://google.com", hi: "गूगल खोल रही हूँ" },
+  facebook: { label: "Facebook", icon: "👤", url: "https://facebook.com", hi: "फेसबुक खोल रही हूँ" },
+  twitter: { label: "Twitter", icon: "🐦", url: "https://twitter.com", hi: "ट्विटर खोल रही हूँ" },
+  gmail: { label: "Gmail", icon: "📧", url: "https://mail.google.com", hi: "जीमेल खोल रही हूँ" },
+  maps: { label: "Maps", icon: "🗺️", url: "https://maps.google.com", hi: "गूगल मैप्स खोल रही हूँ" },
+};
+
+export default function KuvexoCore() {
+  const [listening, setListening] = useState(false);
+  const [status, setStatus] = useState("Tap or say 'Hey Kuvexo'");
+  const [transcript, setTranscript] = useState("");
+  const [profileImg, setProfileImg] = useState(null);
+  const [pulseRing, setPulseRing] = useState(false);
+  const [waveActive, setWaveActive] = useState(false);
+  const [lastCmd, setLastCmd] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [toast, setToast] = useState(null);
+
+  const recogRef = useRef(null);
+  const fileRef = useRef(null);
+  const historyRef = useRef(null);
+
+  const speak = useCallback((text, lang = "hi-IN") => {
+    const utt = new SpeechSynthesisUtterance(text);
+    utt.lang = lang;
+    utt.rate = 0.95;
+    utt.pitch = 1.1;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utt);
+  }, []);
+
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2500);
+  };
+
+  const processCommand = useCallback((cmd) => {
+    const lower = cmd.toLowerCase();
+    for (const [key, val] of Object.entries(COMMANDS)) {
+      if (lower.includes(key)) {
+        speak(val.hi);
+        setLastCmd(val);
+        setStatus(`Opening ${val.label}...`);
+        setHistory(h => [{ text: cmd, action: val.label, time: new Date().toLocaleTimeString() }, ...h.slice(0, 9)]);
+        setTimeout(() => window.open(val.url, "_blank"), 1200);
+        return;
+      }
+    }
+    if (lower.includes("time")) {
+      const t = new Date().toLocaleTimeString("hi-IN");
+      speak(`अभी ${t} बज रहे हैं`);
+      setStatus(`Time: ${new Date().toLocaleTimeString()}`);
+      setHistory(h => [{ text: cmd, action: "Time", time: new Date().toLocaleTimeString() }, ...h.slice(0, 9)]);
+      return;
+    }
+    if (lower.includes("hello") || lower.includes("hi") || lower.includes("हेलो")) {
+      speak("नमस्ते! मैं कुवेक्सो हूँ, आपकी AI असिस्टेंट। कैसे मदद करूँ?");
+      setStatus("नमस्ते! 🙏");
+      return;
+    }
+    speak("कमांड समझ नहीं आई, कृपया दोबारा बोलें");
+    setStatus("Command not recognized. Try again.");
+    showToast("❓ Command not recognized");
+  }, [speak]);
+
+  const startListening = useCallback(() => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      showToast("🎤 Speech Recognition not supported");
+      return;
+    }
+    const recog = new SR();
+    recog.lang = "hi-IN";
+    recog.continuous = false;
+    recog.interimResults = true;
+    recogRef.current = recog;
+
+    recog.onstart = () => {
+      setListening(true);
+      setWaveActive(true);
+      setPulseRing(true);
+      setStatus("Listening...");
+      setLastCmd(null);
+    };
+    recog.onresult = (e) => {
+      const t = Array.from(e.results).map(r => r[0].transcript).join("");
+      setTranscript(t);
+    };
+    recog.onend = () => {
+      setListening(false);
+      setWaveActive(false);
+      setPulseRing(false);
+      if (transcript) {
+        setStatus(transcript);
+        processCommand(transcript);
+        setTranscript("");
+      } else {
+        setStatus("Tap or say 'Hey Kuvexo'");
+      }
+    };
+    recog.onerror = () => {
+      setListening(false);
+      setWaveActive(false);
+      setPulseRing(false);
+      setStatus("Tap or say 'Hey Kuvexo'");
+      showToast("⚠️ Mic error – check permissions");
+    };
+    recog.start();
+  }, [transcript, processCommand]);
+
+  const stopListening = useCallback(() => {
+    recogRef.current?.stop();
+  }, []);
+
+  useEffect(() => {
+    if (historyRef.current) historyRef.current.scrollTop = 0;
+  }, [history]);
+
+  return (
+    <div style={{ fontFamily: "'Courier New', monospace", background: "#0D0D12", minHeight: "100vh", color: "#fff", display: "flex", flexDirection: "column" }}>
+      <style>{`
+        @keyframes pulse { 0%,100%{transform:scale(1);opacity:1} 50%{transform:scale(1.15);opacity:0.7} }
+        @keyframes ringPulse { 0%{transform:scale(1);opacity:0.7} 100%{transform:scale(2.2);opacity:0} }
+        @keyframes wave { 0%,100%{height:8px} 50%{height:28px} }
+        @keyframes slideIn { from{transform:translateY(20px);opacity:0} to{transform:translateY(0);opacity:1} }
+        @keyframes glow { 0%,100%{box-shadow:0 0 20px #00E676AA} 50%{box-shadow:0 0 50px #00E676FF,0 0 80px #00E67633} }
+        @keyframes scanline { 0%{top:-10%} 100%{top:110%} }
+        @keyframes toastIn { from{opacity:0;transform:translateX(60px)} to{opacity:1;transform:translateX(0)} }
+        .mic-btn { transition: transform 0.15s; }
+        .mic-btn:hover { transform: scale(1.05); }
+        .mic-btn:active { transform: scale(0.95); }
+        .hist-item { animation: slideIn 0.3s ease; }
+        .cmd-chip:hover { background: #00E67633 !important; transform: scale(1.05); cursor: pointer; }
+        .cmd-chip { transition: all 0.2s; }
+      `}</style>
+
+      {/* Scanline overlay */}
+      <div style={{ position:"fixed", top:0, left:0, right:0, bottom:0, pointerEvents:"none", zIndex:100, overflow:"hidden" }}>
+        <div style={{ position:"absolute", left:0, right:0, height:"3px", background:"linear-gradient(transparent,#00E67611,transparent)", animation:"scanline 4s linear infinite" }}/>
+        <div style={{ position:"absolute", inset:0, backgroundImage:"repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,230,118,0.015) 2px,rgba(0,230,118,0.015) 4px)" }}/>
+      </div>
+
+      {/* Top Bar */}
+      <div style={{ background:"#1A1A24", padding:"16px 20px", display:"flex", alignItems:"center", gap:"14px", borderBottom:"1px solid #00E67622", position:"relative" }}>
+        <div style={{ position:"relative", cursor:"pointer" }} onClick={() => fileRef.current.click()}>
+          <div style={{ width:50, height:50, borderRadius:"50%", overflow:"hidden", border:"2px solid #00E676", background:"#222" }}>
+            {profileImg
+              ? <img src={profileImg} style={{ width:"100%", height:"100%", objectFit:"cover" }} alt="profile"/>
+              : <div style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", fontSize:22 }}>🤖</div>
+            }
+          </div>
+          <div style={{ position:"absolute", bottom:0, right:0, width:16, height:16, background:"#00E676", borderRadius:"50%", display:"flex", alignItems:"center", justifyContent:"center", fontSize:9, color:"#000", fontWeight:"bold" }}>✎</div>
+        </div>
+        <input ref={fileRef} type="file" accept="image/*" style={{ display:"none" }}
+          onChange={e => { const f=e.target.files[0]; if(f){ const r=new FileReader(); r.onload=ev=>setProfileImg(ev.target.result); r.readAsDataURL(f); }}}/>
+
+        <div>
+          <div style={{ color:"#00E676", fontWeight:"bold", fontSize:18, letterSpacing:3, textShadow:"0 0 10px #00E676" }}>KUVEXO CORE</div>
+          <div style={{ color:"#445", fontSize:11, letterSpacing:2 }}>AI VOICE ASSISTANT v2.1</div>
+        </div>
+
+        <div style={{ marginLeft:"auto", display:"flex", gap:6 }}>
+          {[...Array(3)].map((_,i) => (
+            <div key={i} style={{ width:8, height:8, borderRadius:"50%", background: i===0?"#00E676":i===1?"#00E67688":"#00E67633", animation: i===0?"pulse 1.5s infinite":undefined }}/>
+          ))}
+        </div>
+      </div>
+
+      {/* Main content */}
+      <div style={{ flex:1, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", padding:"30px 20px", gap:32 }}>
+
+        {/* Status */}
+        <div style={{ textAlign:"center" }}>
+          <div style={{ color: listening ? "#00E676" : "#667788", fontSize:18, letterSpacing:1, transition:"color 0.3s", textShadow: listening ? "0 0 15px #00E676" : "none" }}>
+            {listening ? (transcript || "🎙️ Listening...") : status}
+          </div>
+          {lastCmd && (
+            <div style={{ marginTop:10, color:"#00E676AA", fontSize:13, letterSpacing:2, animation:"slideIn 0.4s ease" }}>
+              ▶ OPENING {lastCmd.label.toUpperCase()} {lastCmd.icon}
+            </div>
+          )}
+        </div>
+
+        {/* Mic Button */}
+        <div style={{ position:"relative", display:"flex", alignItems:"center", justifyContent:"center" }}>
+          {/* Pulse rings */}
+          {pulseRing && <>
+            <div style={{ position:"absolute", width:120, height:120, borderRadius:"50%", border:"2px solid #00E676", animation:"ringPulse 1.2s ease-out infinite" }}/>
+            <div style={{ position:"absolute", width:120, height:120, borderRadius:"50%", border:"2px solid #00E676", animation:"ringPulse 1.2s ease-out 0.4s infinite" }}/>
+            <div style={{ position:"absolute", width:120, height:120, borderRadius:"50%", border:"2px solid #00E676", animation:"ringPulse 1.2s ease-out 0.8s infinite" }}/>
+          </>}
+
+          <button
+            className="mic-btn"
+            onMouseDown={startListening}
+            onMouseUp={stopListening}
+            onTouchStart={startListening}
+            onTouchEnd={stopListening}
+            onClick={!listening ? startListening : stopListening}
+            style={{
+              width:120, height:120, borderRadius:"50%",
+              background: listening ? "#00E676" : "#0D0D12",
+              border: `3px solid ${listening ? "#00E676" : "#00E67688"}`,
+              cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center",
+              fontSize:44, outline:"none",
+              animation: listening ? "glow 1.2s ease-in-out infinite" : undefined,
+              boxShadow: listening ? "0 0 30px #00E676AA" : "0 0 20px #00E67633",
+              transition:"all 0.3s"
+            }}>
+            {listening ? "🔴" : "🎤"}
+          </button>
+        </div>
+
+        {/* Wave bars */}
+        <div style={{ display:"flex", alignItems:"center", gap:4, height:36 }}>
+          {[...Array(12)].map((_,i) => (
+            <div key={i} style={{
+              width:4, borderRadius:2,
+              background: waveActive ? "#00E676" : "#00E67633",
+              height: waveActive ? undefined : "8px",
+              animation: waveActive ? `wave ${0.4+i*0.05}s ease-in-out ${i*0.06}s infinite` : undefined,
+              transition:"background 0.3s"
+            }}/>
+          ))}
+        </div>
+
+        <div style={{ color:"#445", fontSize:12, letterSpacing:2 }}>
+          {listening ? "RELEASE TO PROCESS" : "HOLD TO SPEAK"}
+        </div>
+      </div>
+
+      {/* Quick Commands */}
+      <div style={{ padding:"0 20px 16px" }}>
+        <div style={{ color:"#445", fontSize:11, letterSpacing:3, marginBottom:10 }}>QUICK COMMANDS</div>
+        <div style={{ display:"flex", flexWrap:"wrap", gap:8 }}>
+          {Object.entries(COMMANDS).map(([key, val]) => (
+            <button key={key} className="cmd-chip"
+              onClick={() => { setStatus(key); processCommand(key); }}
+              style={{
+                background:"#1A1A24", border:"1px solid #00E67633",
+                color:"#00E676", padding:"6px 14px", borderRadius:20,
+                fontSize:12, cursor:"pointer", letterSpacing:1,
+                display:"flex", alignItems:"center", gap:6
+              }}>
+              {val.icon} {val.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* History */}
+      {history.length > 0 && (
+        <div style={{ padding:"0 20px 20px" }}>
+          <div style={{ color:"#445", fontSize:11, letterSpacing:3, marginBottom:8 }}>COMMAND HISTORY</div>
+          <div ref={historyRef} style={{ maxHeight:130, overflowY:"auto" }}>
+            {history.map((h, i) => (
+              <div key={i} className="hist-item" style={{
+                display:"flex", justifyContent:"space-between", alignItems:"center",
+                padding:"6px 12px", background:"#1A1A24", borderRadius:8,
+                marginBottom:5, borderLeft:"2px solid #00E67666"
+              }}>
+                <span style={{ color:"#aaa", fontSize:13 }}>{h.text}</span>
+                <span style={{ color:"#00E676", fontSize:11, marginLeft:10 }}>→ {h.action}</span>
+                <span style={{ color:"#444", fontSize:10, marginLeft:10 }}>{h.time}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Bottom bar */}
+      <div style={{ background:"#1A1A24", borderTop:"1px solid #00E67622", padding:"10px 20px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+        <span style={{ color:"#333", fontSize:11, letterSpacing:2 }}>KUVEXO CORE © 2025</span>
+        <span style={{ color:"#00E676", fontSize:11 }}>● ACTIVE</span>
+      </div>
+
+      {/* Toast */}
+      {toast && (
+        <div style={{
+          position:"fixed", bottom:80, right:20,
+          background:"#1A1A24", border:"1px solid #00E67644",
+          color:"#ccc", padding:"10px 16px", borderRadius:10,
+          fontSize:13, animation:"toastIn 0.3s ease", zIndex:200
+        }}>{toast}</div>
+      )}
+    </div>
+  );
+}
